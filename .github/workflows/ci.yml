@@ -36,7 +36,7 @@ jobs:
             git ls-files --eol | grep 'i/crlf'; echo "❌ fichiers en CRLF dans le dépôt"; exit 1
           fi
       - name: Scripts shell
-        run: docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:stable stack.sh scripts/*.sh
+        run: docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:v0.11.0 stack.sh scripts/*.sh
 
   app-quality:
     needs: lint
