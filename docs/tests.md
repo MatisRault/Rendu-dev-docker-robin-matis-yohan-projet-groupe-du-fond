@@ -52,14 +52,14 @@ pour Postgres. Seul `docker top` montre le processus réel (cf. `securite.md` §
 
 | # | Test | Comment | Attendu | Porteur | Résultat |
 |---|---|---|---|---|---|
-| C1 | Connexion `alice` | SSO depuis Rallly | accès accordé, nom et e-mail venus de l'IdP | P2 | |
-| C2 | Refus `bob` | SSO avec `bob` (groupe `sans-acces`) | **« Permission refusée »** côté Authentik | P2 | |
-| C3 | Mailpit pour `admin` | ouvrir `mail.<domaine>` connecté en `admin` | accès accordé | P2 | |
-| C4 | Mailpit refusé à `alice` | même URL connectée en `alice` | **refusé** | P2 | |
-| C5 | Mailpit sans session | même URL en navigation privée | **302** vers Authentik, pas 200 | P2 | |
-| C6 | Contournement par e-mail | tenter la connexion par code e-mail | **refusée** (`EMAIL_LOGIN_ENABLED=false`) | P2 | |
-| C7 | Invitation d'un externe | parcours d'invitation de `carol` | compte créé, accès conforme au groupe `externes` | P2 | |
-| C8 | Blueprints rejoués | `docker compose restart authentik-worker` | aucune duplication de groupe ni de compte | P2 | |
+| C1 | Connexion `alice` | SSO depuis Rallly | accès accordé, nom et e-mail venus de l'IdP | P2 || ✅ 10/12, local, image `sha-8cf091b` : session Rallly « Alice Martin », `alice@example.com`, venus d'Authentik |
+| C2 | Refus `bob` | SSO avec `bob` (groupe `sans-acces`) | **« Permission refusée »** côté Authentik | P2 || ✅ 10/12 : refus sur `/application/o/authorize/`, aucune session Rallly. Navigateur (compte de test du groupe `sans-acces`) : « Permission refusée — La requête a été refusée. » |
+| C3 | Mailpit pour `admin` | ouvrir `mail.<domaine>` connecté en `admin` | accès accordé | P2 || ✅ 10/12 : `admin` → interface Mailpit (200) |
+| C4 | Mailpit refusé à `alice` | même URL connectée en `alice` | **refusé** | P2 || ✅ 10/12 : `alice` → page Authentik « Permission denied », jamais Mailpit |
+| C5 | Mailpit sans session | même URL en navigation privée | **302** vers Authentik, pas 200 | P2 || ✅ 10/12 : sans cookie, `mail.localhost` → **302** vers `auth.localhost/application/o/authorize/` |
+| C6 | Contournement par e-mail | tenter la connexion par code e-mail | **refusée** (`EMAIL_LOGIN_ENABLED=false`) | P2 || ✅ 10/12 : `email-otp/send-verification-otp` et `sign-in/email-otp` → **403** `EMAIL_LOGIN_DISABLED` |
+| C7 | Invitation d'un externe | parcours d'invitation de `carol` | compte créé, accès conforme au groupe `externes` | P2 || ✅ 10/12 : invitation à usage unique → `carol` créée, type `external`, chemin `users/externes`, groupe `externes` ; invitation consommée ; SSO Rallly OK, Mailpit refusé |
+| C8 | Blueprints rejoués | `docker compose restart authentik-worker` | aucune duplication de groupe ni de compte | P2 || ✅ 10/12 : redémarrage du worker + `ak apply_blueprint` des 2 blueprints : groupes 6, comptes 6, applications 2, fournisseurs 2, flows 15, identiques avant/après ; blueprints `successful` |
 
 ⚠️ **C5 est le vrai test de la protection de Mailpit.** Un 200 avec une session
 d'admin ne prouve rien : il faut vérifier qu'**un anonyme est bien renvoyé**.
@@ -89,10 +89,10 @@ qui court-circuite l'interface. Le sujet autorise le formateur à tester l'API.
 
 | # | Test | Attendu | Porteur | Résultat |
 |---|---|---|---|---|
-| E1 | #4 Expiration — vote avant échéance | accepté | P2 | |
-| E2 | #4 — vote après échéance, dans l'interface | formulaire fermé | P2 | |
-| E3 | #4 — **vote forgé après échéance par l'API** | **400**, refus serveur | P2 | |
-| E4 | #4 — échéance repoussée | le sondage rouvre | P2 | |
+| E1 | #4 Expiration — vote avant échéance | accepté | P2 || ✅ 10/12, navigateur : « Réponses acceptées jusqu'au … », vote enregistré |
+| E2 | #4 — vote après échéance, dans l'interface | formulaire fermé | P2 || ✅ 10/12 : après rechargement, badge « Expiré », carte « Fermé — La date limite de ce sondage est dépassée », plus de formulaire. Formulaire ouvert avant l'échéance et envoyé après : « La date limite de ce sondage est dépassée. Les réponses ne sont plus acceptées. » (écart corrigé PR #23, l'ancien message était « vérifiez votre connexion ») |
+| E3 | #4 — **vote forgé après échéance par l'API** | **400**, refus serveur | P2 || ✅ 10/12 : `participants.add` et `participants.update` forgés → **400**, `appError: POLL_EXPIRED` |
+| E4 | #4 — échéance repoussée | le sondage rouvre | P2 || ✅ 10/12 : date repoussée dans les réglages → « Réponses acceptées jusqu'au … », statut `open`, vote forgé accepté (200) |
 | E5 | #8 Réservation — un créneau par `alice` | accepté | P1 | |
 | E6 | #8 — **même créneau par `admin`** | **409 CONFLICT**, aucune ligne en base | P1 | |
 | E7 | #8 — **deux créneaux d'un coup** | **400**, message « un seul créneau » | P1 | |
@@ -127,7 +127,7 @@ garde l'ancien fichier et ni `up -d` ni `caddy reload` ne le voient. C'est ainsi
 | G2 | Points d'hésitation relevés | chacun est un trou de doc à combler | P1 | |
 | G3 | Liens du README | tous pointent vers un fichier existant | P1 | |
 | G4 | Schéma d'architecture lisible | présent dans le README et à jour | P1 | |
-| G5 | Comptes de démo | la table du README correspond à Authentik | P2 | |
+| G5 | Comptes de démo | la table du README correspond à Authentik | P2 || ✅ 10/12 : README §3 conforme à Authentik (alice `rallly-users`, admin `rallly-admins`, bob `sans-acces`, carol `externes` par invitation) ; accès vérifiés en C |
 
 ⚠️ **G1 ne se teste pas entre nous** : nous connaissons déjà les réponses. Ce qui
 est évalué, c'est la documentation, pas la stack. **G2 compte autant que G1** — une
@@ -154,9 +154,10 @@ durcissement dont on connaît les trous.
 |---|---|---|---|
 | A — démarrage à froid | | | |
 | B — réseau et durcissement | | | |
-| C — SSO et policies | | | |
+| C — SSO et policies | P2 (C1-C8, G5) | 10/12/2026 | aucun |
 | D — CI/CD et déploiement | P3 (D1-D4, D8) | 16/11/2026 | aucun ; D5-D7 restent à P1 (VM) |
 | E — fonctionnalités | P3 (E10, E11) | 16/11/2026 | E10 : champ vide bloquant + messages d'erreur (corrigé PR #24, revérifié) |
+| E — fonctionnalités | P2 (E1-E4) | 10/12/2026 | E2 : vote après échéance → « vérifiez votre connexion » (corrigé PR #23, revérifié) |
 | F — résilience | | | |
 | G — accès extérieur | | | |
 | H — soutenance | | | |
