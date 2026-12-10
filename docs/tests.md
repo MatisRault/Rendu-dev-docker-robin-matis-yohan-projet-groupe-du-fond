@@ -52,14 +52,14 @@ pour Postgres. Seul `docker top` montre le processus réel (cf. `securite.md` §
 
 | # | Test | Comment | Attendu | Porteur | Résultat |
 |---|---|---|---|---|---|
-| C1 | Connexion `alice` | SSO depuis Rallly | accès accordé, nom et e-mail venus de l'IdP | P2 | |
-| C2 | Refus `bob` | SSO avec `bob` (groupe `sans-acces`) | **« Permission refusée »** côté Authentik | P2 | |
-| C3 | Mailpit pour `admin` | ouvrir `mail.<domaine>` connecté en `admin` | accès accordé | P2 | |
-| C4 | Mailpit refusé à `alice` | même URL connectée en `alice` | **refusé** | P2 | |
-| C5 | Mailpit sans session | même URL en navigation privée | **302** vers Authentik, pas 200 | P2 | |
-| C6 | Contournement par e-mail | tenter la connexion par code e-mail | **refusée** (`EMAIL_LOGIN_ENABLED=false`) | P2 | |
-| C7 | Invitation d'un externe | parcours d'invitation de `carol` | compte créé, accès conforme au groupe `externes` | P2 | |
-| C8 | Blueprints rejoués | `docker compose restart authentik-worker` | aucune duplication de groupe ni de compte | P2 | |
+| C1 | Connexion `alice` | SSO depuis Rallly | accès accordé, nom et e-mail venus de l'IdP | P2 | ✅ 10/12, stack locale (image `sha-8cf091b`), navigateur Playwright : `alice` connectée via Authentik ; session Rallly avec nom « Alice Martin » et e-mail `alice@example.com` venus de l'IdP |
+| C2 | Refus `bob` | SSO avec `bob` (groupe `sans-acces`) | **« Permission refusée »** côté Authentik | P2 | ✅ 10/12 : `bob` → page Authentik « Permission refusée — La requête a été refusée », aucune session Rallly |
+| C3 | Mailpit pour `admin` | ouvrir `mail.<domaine>` connecté en `admin` | accès accordé | P2 | ✅ 10/12 : session `admin` → `https://mail.localhost/` affiche l'interface Mailpit |
+| C4 | Mailpit refusé à `alice` | même URL connectée en `alice` | **refusé** | P2 | ✅ 10/12 : session `alice` → « Permission refusée » sur Mailpit |
+| C5 | Mailpit sans session | même URL en navigation privée | **302** vers Authentik, pas 200 | P2 | ✅ 10/12 : `curl -skI https://mail.localhost/` sans session → **302** vers `auth.localhost/application/o/authorize/…` |
+| C6 | Contournement par e-mail | tenter la connexion par code e-mail | **refusée** (`EMAIL_LOGIN_ENABLED=false`) | P2 | ✅ 10/12 : code e-mail → `403 EMAIL_LOGIN_DISABLED` ; mot de passe → `EMAIL_PASSWORD_DISABLED` ; la page de connexion renvoie directement vers Authentik |
+| C7 | Invitation d'un externe | parcours d'invitation de `carol` | compte créé, accès conforme au groupe `externes` | P2 | ✅ 10/12 : invitation à usage unique (flow `rallly-invitation`, e-mail fixé) → `carol` créée, type `external`, chemin `users/externes`, groupe `externes` ; connexion à Rallly acceptée ; lien rejoué → « Invitation invalide/invitation introuvable » |
+| C8 | Blueprints rejoués | `docker compose restart authentik-worker` | aucune duplication de groupe ni de compte | P2 | ✅ 10/12 : `restart authentik-worker` puis `ak apply_blueprint` forcé des 2 blueprints → toujours 6 groupes, 6 comptes, 1 flow d'invitation, 2 applications. NB : un simple restart ne rejoue pas un blueprint inchangé (`last_applied` identique), d'où l'application forcée |
 
 ⚠️ **C5 est le vrai test de la protection de Mailpit.** Un 200 avec une session
 d'admin ne prouve rien : il faut vérifier qu'**un anonyme est bien renvoyé**.
@@ -68,14 +68,14 @@ d'admin ne prouve rien : il faut vérifier qu'**un anonyme est bien renvoyé**.
 
 | # | Test | Comment | Attendu | Porteur | Résultat |
 |---|---|---|---|---|---|
-| D1 | CI verte sur `main` | `gh run list --branch main --limit 1` | `success` sur les 5 jobs | P3 || ✅ 16/11, run 43854533985 (`b0db423`) : `success`. **4 jobs** et non 5 (lint, app-quality, image, scan-stack) : coquille du plan |
-| D2 | Tests unitaires joués | journal du job `app-quality` | l'étape « Tests unitaires » apparaît et passe | P3 || ✅ 16/11 : étape « Tests unitaires » verte, 61 fichiers de tests dont `custom-fields/utils.test.ts` (12 tests) |
-| D3 | Image publique | `docker manifest inspect ghcr.io/…/rallly:main` **sans être authentifié** | manifeste rendu | P3 || ✅ 16/11 : `docker manifest inspect …:main` avec un `DOCKER_CONFIG` vide → manifeste OCI rendu |
-| D4 | Tag par commit | `docker manifest inspect …:sha-<commit de main>` | existe | P3 || ✅ 16/11 : `sha-b0db423` (main) et `sha-d3690c5` existent |
+| D1 | CI verte sur `main` | `gh run list --branch main --limit 1` | `success` sur les 5 jobs | P3 | ✅ 16/11, run 43854533985 (`b0db423`) : `success`. **4 jobs** et non 5 (lint, app-quality, image, scan-stack) : coquille du plan |
+| D2 | Tests unitaires joués | journal du job `app-quality` | l'étape « Tests unitaires » apparaît et passe | P3 | ✅ 16/11 : étape « Tests unitaires » verte, 61 fichiers de tests dont `custom-fields/utils.test.ts` (12 tests) |
+| D3 | Image publique | `docker manifest inspect ghcr.io/…/rallly:main` **sans être authentifié** | manifeste rendu | P3 | ✅ 16/11 : `docker manifest inspect …:main` avec un `DOCKER_CONFIG` vide → manifeste OCI rendu |
+| D4 | Tag par commit | `docker manifest inspect …:sha-<commit de main>` | existe | P3 | ✅ 16/11 : `sha-b0db423` (main) et `sha-d3690c5` existent |
 | D5 | Déploiement | `bash scripts/deploy.sh` sur la VM | smoke test vert de bout en bout | P1 | |
 | D6 | **Image effectivement exécutée** | `docker inspect <conteneur rallly> --format '{{.Config.Image}}'` | le tag **`sha-<commit de main>`**, pas `:main` | P1 | |
 | D7 | Migrations appliquées | `select migration_name from _prisma_migrations order by finished_at desc limit 1` | la dernière migration du dépôt | P1 | |
-| D8 | Secrets hors dépôt | `git log -p \| grep -i 'password='` et job `lint` (gitleaks) | aucun secret, gitleaks vert | P3 || ✅ 16/11 : gitleaks vert ; le `grep` ne trouve que des exemples de doc Prisma importés avec Rallly (`app/rallly/.agents/skills/prisma-database-setup/…`), aucun secret |
+| D8 | Secrets hors dépôt | `git log -p \| grep -i 'password='` et job `lint` (gitleaks) | aucun secret, gitleaks vert | P3 | ✅ 16/11 : gitleaks vert ; le `grep` ne trouve que des exemples de doc Prisma importés avec Rallly (`app/rallly/.agents/skills/prisma-database-setup/…`), aucun secret |
 
 ⚠️ **D6 et D7 sont les plus importants de cette section**, et les plus faciles à
 rater : le 16/11, le smoke test était **entièrement vert** alors que la VM tournait
@@ -89,17 +89,17 @@ qui court-circuite l'interface. Le sujet autorise le formateur à tester l'API.
 
 | # | Test | Attendu | Porteur | Résultat |
 |---|---|---|---|---|
-| E1 | #4 Expiration — vote avant échéance | accepté | P2 | |
-| E2 | #4 — vote après échéance, dans l'interface | formulaire fermé | P2 | |
-| E3 | #4 — **vote forgé après échéance par l'API** | **400**, refus serveur | P2 | |
-| E4 | #4 — échéance repoussée | le sondage rouvre | P2 | |
-| E5 | #8 Réservation — un créneau par `alice` | accepté | P1 | |
-| E6 | #8 — **même créneau par `admin`** | **409 CONFLICT**, aucune ligne en base | P1 | |
-| E7 | #8 — **deux créneaux d'un coup** | **400**, message « un seul créneau » | P1 | |
-| E8 | #8 — messages affichés | en français, sans parler de connexion réseau | P1 | |
-| E9 | #8 — « si nécessaire » absent | le bouton n'alterne qu'entre réservé et non réservé | P1 | |
-| E10 | Libre (#201) champs personnalisés | réponses enregistrées, visibles de l'organisateur seul | ✅ 16/11, revérifié après merge de la PR #24 (image `sha-f25de16`, navigateur) : champ facultatif vide → vote enregistré ; champ requis vide → « Ce champ est obligatoire. » ; champ rendu requis après ouverture de la page → « Les informations demandées par ce sondage ont changé… ». Écart initial : un champ vide bloquait le vote avec « Invalid input » (corrigé PR #24) |
-| E11 | Libre — **champ requis contourné par l'API** | refus serveur | P3 || ✅ 16/11 : vote forgé sans le champ requis (ou avec des espaces) → **400** ; choix hors liste → 400. Message UI si seul le serveur refuse (champs modifiés après ouverture de la page) : « vérifiez votre connexion » → corrigé dans la même PR (« Les informations demandées par ce sondage ont changé… ») |
+| E1 | #4 Expiration — vote avant échéance | accepté | P2 | ✅ 10/12, stack locale (image `sha-8cf091b`), navigateur Playwright : vote avant échéance → 200, enregistré |
+| E2 | #4 — vote après échéance, dans l'interface | formulaire fermé | P2 | ✅ 10/12 : après l'échéance, badge « Expiré », « Fermé — La date limite de ce sondage est dépassée », plus de bouton « Continuer » |
+| E3 | #4 — **vote forgé après échéance par l'API** | **400**, refus serveur | P2 | ✅ 10/12 : vote forgé par l'API après échéance → **400** `This poll has expired and no longer accepts responses` |
+| E4 | #4 — échéance repoussée | le sondage rouvre | P2 | ✅ 10/12 : date repoussée d'1 h (`polls.modify`) → nouveau vote accepté (200) |
+| E5 | #8 Réservation — un créneau par `alice` | accepté | P1 | ✅ 10/12, stack locale (image `sha-8cf091b`), navigateur Playwright : `alice` réserve un créneau → 200 |
+| E6 | #8 — **même créneau par `admin`** | **409 CONFLICT**, aucune ligne en base | P1 | ✅ 10/12 : `admin` sur le même créneau → **409 CONFLICT** (« This slot has already been booked… ») ; en base, le sondage ne contient que la réservation d'alice |
+| E7 | #8 — **deux créneaux d'un coup** | **400**, message « un seul créneau » | P1 | ✅ 10/12 : deux créneaux d'un coup → **400** (« you may book at most 1 slot (received 2) ») ; message en anglais côté API, traduit dans l'interface |
+| E8 | #8 — messages affichés | en français, sans parler de connexion réseau | P1 | ✅ 10/12 : créneau pris pendant que l'invité remplit le formulaire → « Ce créneau vient d'être réservé par quelqu'un d'autre. Choisissez-en un autre. » (français, aucune mention de connexion) |
+| E9 | #8 — « si nécessaire » absent | le bouton n'alterne qu'entre réservé et non réservé | P1 | ✅ 10/12 : le bouton n'alterne qu'entre Oui et Non (jamais « En cas de besoin ») ; `ifNeedBe` forgé par l'API → 400 |
+| E10 | Libre (#201) champs personnalisés | réponses enregistrées, visibles de l'organisateur seul | P3 | ✅ 16/11, revérifié après merge de la PR #24 (image `sha-f25de16`, navigateur) : champ facultatif vide → vote enregistré ; champ requis vide → « Ce champ est obligatoire. » ; champ rendu requis après ouverture de la page → « Les informations demandées par ce sondage ont changé… ». Écart initial : un champ vide bloquait le vote avec « Invalid input » (corrigé PR #24) |
+| E11 | Libre — **champ requis contourné par l'API** | refus serveur | P3 | ✅ 16/11 : vote forgé sans le champ requis (ou avec des espaces) → **400** ; choix hors liste → 400. Message UI si seul le serveur refuse (champs modifiés après ouverture de la page) : « vérifiez votre connexion » → corrigé dans la même PR (« Les informations demandées par ce sondage ont changé… ») |
 
 ⚠️ **E8 existe parce que le défaut a été réel.** La règle refusait correctement,
 mais Rallly affichait « vérifiez votre connexion » — faux, et poussant à réessayer
@@ -166,9 +166,9 @@ l'assistant ne peut pas répondre, et la commande efface toutes les données. El
 |---|---|---|---|
 | A — démarrage à froid | P1 | 16/11 | A2 non mesuré à froid, A5 à faire |
 | B — réseau et durcissement | P1 | 16/11 | aucun |
-| C — SSO et policies | | | |
+| C — SSO et policies | P3 (rejoué, stack locale) | 10/12/2026 | aucun ; NB C8 : un restart seul ne rejoue pas un blueprint inchangé |
 | D — CI/CD et déploiement | P3 (D1-D4, D8) | 16/11/2026 | aucun ; D5-D7 restent à P1 (VM) |
-| E — fonctionnalités | P3 (E10, E11) | 16/11/2026 | E10 : champ vide bloquant + messages d'erreur (corrigé PR #24, revérifié) |
+| E — fonctionnalités | P3 (E1-E11, stack locale) | 10/12/2026 | E10 : champ vide bloquant + messages (corrigé PR #24, revérifié) ; E1-E9 : aucun |
 | F — résilience | P1 | 16/11 | aucun |
 | G — accès extérieur | | | |
 | H — soutenance | | | |
