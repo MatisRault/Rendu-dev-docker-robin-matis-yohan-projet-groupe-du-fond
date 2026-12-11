@@ -238,7 +238,10 @@ jobs:
       # Le script fait lui-meme git pull, pull de l'image epinglee au commit,
       # recreation des services dont la config montee a change, et smoke test.
       - name: Deploiement
-        run: sudo -n /opt/rallly/deploy-vm.sh
+        # On passe le commit de CETTE execution : si un merge plus recent est
+        # deja arrive, le script sort proprement au lieu de chercher une image
+        # qui n'est pas encore construite (constate le 11/12/2026).
+        run: sudo -n /opt/rallly/deploy-vm.sh --sha ${{ github.sha }}
       - name: Etat des services
         if: always()
         run: sudo -n /opt/rallly/deploy-vm.sh compose ps
