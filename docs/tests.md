@@ -72,9 +72,9 @@ d'admin ne prouve rien : il faut vérifier qu'**un anonyme est bien renvoyé**.
 | D2 | Tests unitaires joués | journal du job `app-quality` | l'étape « Tests unitaires » apparaît et passe | P3 | ✅ 16/11 : étape « Tests unitaires » verte, 61 fichiers de tests dont `custom-fields/utils.test.ts` (12 tests) |
 | D3 | Image publique | `docker manifest inspect ghcr.io/…/rallly:main` **sans être authentifié** | manifeste rendu | P3 | ✅ 16/11 : `docker manifest inspect …:main` avec un `DOCKER_CONFIG` vide → manifeste OCI rendu |
 | D4 | Tag par commit | `docker manifest inspect …:sha-<commit de main>` | existe | P3 | ✅ 16/11 : `sha-b0db423` (main) et `sha-d3690c5` existent |
-| D5 | Déploiement | `bash scripts/deploy.sh` sur la VM | smoke test vert de bout en bout | P1 | |
-| D6 | **Image effectivement exécutée** | `docker inspect <conteneur rallly> --format '{{.Config.Image}}'` | le tag **`sha-<commit de main>`**, pas `:main` | P1 | |
-| D7 | Migrations appliquées | `select migration_name from _prisma_migrations order by finished_at desc limit 1` | la dernière migration du dépôt | P1 | |
+| D5 | Déploiement | `bash scripts/deploy.sh` sur la VM | smoke test vert de bout en bout | P1 |  10/12 — ✅ y compris **en automatique** par le runner (run 48585371610) |
+| D6 | **Image effectivement exécutée** | `docker inspect <conteneur rallly> --format '{{.Config.Image}}'` | le tag **`sha-<commit de main>`**, pas `:main` | P1 |  10/12 — ✅ `sha-8ed674a`, le tag du commit, pas `:main` |
+| D7 | Migrations appliquées | `select migration_name from _prisma_migrations order by finished_at desc limit 1` | la dernière migration du dépôt | P1 |  10/12 — ✅ `20261116120000_booking_mode` |
 | D8 | Secrets hors dépôt | `git log -p \| grep -i 'password='` et job `lint` (gitleaks) | aucun secret, gitleaks vert | P3 | ✅ 16/11 : gitleaks vert ; le `grep` ne trouve que des exemples de doc Prisma importés avec Rallly (`app/rallly/.agents/skills/prisma-database-setup/…`), aucun secret |
 
 ⚠️ **D6 et D7 sont les plus importants de cette section**, et les plus faciles à
@@ -167,7 +167,7 @@ l'assistant ne peut pas répondre, et la commande efface toutes les données. El
 | A — démarrage à froid | P1 | 16/11 | A2 non mesuré à froid, A5 à faire |
 | B — réseau et durcissement | P1 | 16/11 | aucun |
 | C — SSO et policies | P3 (rejoué, stack locale) | 10/12/2026 | aucun ; NB C8 : un restart seul ne rejoue pas un blueprint inchangé |
-| D — CI/CD et déploiement | P3 (D1-D4, D8) | 16/11/2026 | aucun ; D5-D7 restent à P1 (VM) |
+| D — CI/CD et déploiement | P3 (D1-D4, D8) + P1 (D5-D7) | 16/11 et 10/12 | aucun |
 | E — fonctionnalités | P3 (E1-E11, stack locale) | 10/12/2026 | E10 : champ vide bloquant + messages (corrigé PR #24, revérifié) ; E1-E9 : aucun |
 | C, E1-E4 (contre-vérif.) | P2 | 10/12/2026 | mêmes résultats que P3 ; E2 : un vote envoyé après l'échéance depuis une page ouverte avant affichait « vérifiez votre connexion » → corrigé PR #23, revérifié (« La date limite de ce sondage est dépassée… ») |
 | F — résilience | P1 | 16/11 | aucun |
