@@ -137,6 +137,54 @@ Montrer que l'organisateur voit les réponses, et qu'un autre votant ne les voit
 
 ---
 
+## 3bis. Preuves de recette des trois features
+
+Exécutées le **11/12/2026** sur la stack locale, avec **l'image GHCR de l'équipe**
+(pas l'image upstream), session réelle d'`alice` via le SSO Authentik. Chaque appel
+passe par l'API, donc **sans l'interface** : c'est la démonstration que les règles
+tiennent même quand on contourne le formulaire.
+
+| # | Test | Attendu | Obtenu |
+|---|---|---|---|
+| A | `alice` réserve **un** créneau | accepté | **200** |
+| B | Réserver **deux** créneaux d'un coup | refusé | **400** — « you may book at most 1 slot (received 2) » |
+| C | Un autre participant prend **le créneau d'alice** | refusé | **409** — « This slot has already been booked by someone else » |
+| D | **Deux réservations simultanées** sur un créneau libre | une seule passe | **200 + 409** |
+| E | Voter `ifNeedBe` en mode réservation | refusé | **400** — « a slot is either booked or not » |
+| F | Voter **après la date limite** (#4) | refusé | **400** — « This poll has expired » |
+| G | Champ personnalisé **requis laissé vide** (#201) | refusé | **400** — « Invalid answer to custom field "promo": required » |
+| H | Même champ correctement rempli | accepté | **200** |
+
+### Le test D est celui qu'il faut raconter
+
+Deux requêtes **envoyées en parallèle** sur le même créneau libre : l'une réussit,
+l'autre reçoit un `409`. Vérification en base juste après :
+
+```
+ creneau    | reservations | par
+ 2026-12-15 |            1 | Alice Martin
+ 2026-12-16 |            1 | Course 1
+ 2026-12-17 |            0 |
+```
+
+**Une réservation par créneau, jamais deux**, malgré cinq tentatives concurrentes.
+C'est exactement le bug décrit dans la discussion #139 — « deux personnes avaient
+réservé le même créneau » — et c'est ce que le verrou pessimiste empêche.
+
+### Rejouer ces preuves pendant la démo
+
+Depuis la console du navigateur, connecté, sur la page d'un sondage :
+
+```js
+await fetch('/api/trpc/polls.participants.add', {
+  method: 'POST', headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ json: { pollId: '<id>', name: 'Test',
+    votes: [{ optionId: '<creneau-deja-pris>', type: 'yes' }] } })
+}).then(r => r.status)      // → 409
+```
+
+Si le jury demande « et par l'API ? », c'est la réponse en dix secondes.
+
 ## 4. Questions probables, et les réponses
 
 | Question | Réponse |
