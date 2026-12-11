@@ -12,19 +12,63 @@ on:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # [projet] On n'annule que les executions de PR, jamais celles de main.
+  # Constate le 10/12 : un merge arrive 21 s apres un autre a annule la CI du
+  # premier. Sur main c'est un probleme de correction, pas de confort — le job
+  # `image` y publie l'image `sha-<commit>`, et `scripts/deploy.sh` deploie
+  # EXACTEMENT ce tag (vm-enov.md §5.5). Une execution annulee laisse donc un
+  # commit de main sans image, et ce commit devient indeployable.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
+  # [projet] Les jobs lourds coutent 100 a 610 s chacun. Les faire tourner pour
+  # une PR qui ne touche que de la documentation est du gaspillage pur : les PR
+  # #20, #21 et #22 ne contenaient que du Markdown et ont chacune paye un build
+  # Rallly complet.
+  #
+  # GARDE-FOU : on ne saute JAMAIS rien sur un push vers main. Le job `image`
+  # y publie l'image `sha-<commit>` et `scripts/deploy.sh` deploie exactement
+  # ce tag (vm-enov.md §5.5) : un commit de main sans image publiee serait
+  # indeployable. La detection ne s'applique donc qu'aux evenements
+  # `pull_request`.
+  #
+  # `lint` n'est jamais saute : gitleaks et le controle des fins de ligne
+  # doivent voir meme un changement documentaire.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      app: ${{ steps.detect.outputs.app }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - id: detect
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "app=true" >> "$GITHUB_OUTPUT"
+            echo "Pas une pull request : tous les jobs tournent."
+            exit 0
+          fi
+          if git diff --quiet "$BASE" "$HEAD" -- . ':(exclude)docs' ':(exclude)*.md'; then
+            echo "app=false" >> "$GITHUB_OUTPUT"
+            echo "PR documentaire : app-quality, image et scan-stack sont sautes."
+          else
+            echo "app=true" >> "$GITHUB_OUTPUT"
+            echo "Fichiers applicatifs modifies : tous les jobs tournent."
+          fi
+
   lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
       - name: Secrets dans l'historique (gitleaks)
-        run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest detect --source /repo --config /repo/.gitleaks.toml -v --redact
+        run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.30.1 detect --source /repo --config /repo/.gitleaks.toml -v --redact
       - run: bash scripts/gen-env.sh
       - name: Compose valide
         run: docker compose config -q
@@ -39,7 +83,8 @@ jobs:
         run: docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:v0.11.0 stack.sh scripts/*.sh
 
   app-quality:
-    needs: lint
+    needs: [lint, changes]
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -68,7 +113,8 @@ jobs:
         run: pnpm test:unit
 
   image:
-    needs: lint
+    needs: [lint, changes]
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -114,7 +160,7 @@ jobs:
       - name: Scan Trivy de l'image (SARIF)
         run: |
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/out" \
-            aquasec/trivy:latest image --scanners vuln --severity HIGH,CRITICAL \
+            aquasec/trivy:0.77.0 image --scanners vuln --severity HIGH,CRITICAL \
             --format sarif -o /out/trivy.sarif "rallly-ci:${GITHUB_SHA}"
 
       - uses: github/codeql-action/upload-sarif@v3
@@ -150,7 +196,8 @@ jobs:
         run: docker compose down -v || true
 
   scan-stack:
-    needs: lint
+    needs: [lint, changes]
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -159,7 +206,7 @@ jobs:
         run: |
           for img in $(docker compose config --images | sort -u); do
             echo "::group::$img"
-            docker run --rm aquasec/trivy:latest image --scanners vuln \
+            docker run --rm aquasec/trivy:0.77.0 image --scanners vuln \
               --severity HIGH,CRITICAL --ignore-unfixed "$img" || true
             echo "::endgroup::"
           done
