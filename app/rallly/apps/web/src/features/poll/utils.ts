@@ -5,11 +5,9 @@ export const generateAccessToken = customAlphabet(
   32,
 );
 
-
 export function isLegacyEditToken(token: string) {
   return token.startsWith("Fe26.2*");
 }
-
 
 export function isPollExpired(
   poll: { deadline: Date | null },
@@ -26,7 +24,6 @@ export function isPollAcceptingResponses(
 }
 
 const pad = (value: number) => String(value).padStart(2, "0");
-
 
 export function toDateTimeLocalValue(date: Date | null | undefined) {
   if (!date) {
