@@ -36,7 +36,7 @@ jobs:
             git ls-files --eol | grep 'i/crlf'; echo "❌ fichiers en CRLF dans le dépôt"; exit 1
           fi
       - name: Scripts shell
-        run: docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:stable stack.sh scripts/*.sh
+        run: docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:v0.11.0 stack.sh scripts/*.sh
 
   app-quality:
     needs: lint
@@ -163,3 +163,38 @@ jobs:
               --severity HIGH,CRITICAL --ignore-unfixed "$img" || true
             echo "::endgroup::"
           done
+
+  # [projet] Deploiement sur la VM Enov par un runner auto-heberge.
+  #
+  # Le depot est PUBLIC. Un runner auto-heberge y est dangereux : un inconnu
+  # peut forker, ouvrir une PR qui modifie ce fichier, et son code s'executerait
+  # sur la VM qui heberge la stack de demo. Deux garde-fous :
+  #
+  #  1. `if:` restreint le job aux push sur main — du code deja relu et merge.
+  #     Il ne tourne JAMAIS sur un evenement pull_request, donc jamais sur du
+  #     code venu d'un fork.
+  #  2. le compte runner sur la VM n'est ni dans `docker` ni dans `sudo`. Il ne
+  #     peut lancer qu'un script, par une regle sudoers nominative. Appartenir
+  #     au groupe docker equivaut a etre root (docs/securite.md §3.1), ce qui
+  #     aurait vide la restriction de son sens.
+  #
+  # Ne pas elargir `if:` ni ajouter `pull_request` sans relire ce commentaire.
+  deploy:
+    name: Deployer sur la VM Enov
+    needs: image
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, linux, rallly-vm]
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      # Le script fait lui-meme git pull, pull de l'image epinglee au commit,
+      # recreation des services dont la config montee a change, et smoke test.
+      - name: Deploiement
+        run: sudo -n /opt/rallly/deploy-vm.sh
+      - name: Etat des services
+        if: always()
+        run: sudo -n /opt/rallly/deploy-vm.sh compose ps
+      - name: Journaux en cas d'echec
+        if: failure()
+        run: sudo -n /opt/rallly/deploy-vm.sh compose logs --tail=100 rallly

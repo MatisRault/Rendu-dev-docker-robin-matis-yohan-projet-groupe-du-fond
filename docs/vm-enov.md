@@ -464,3 +464,109 @@ sans redémarrage : il reste à planifier.
 1530 Mo utilisés sur 3915, **0 octet de swap**. À froid, la stack complète consomme
 donc environ 1,5 Go ; elle montait à 1871 Mo après plusieurs heures de
 fonctionnement. Le dimensionnement 2 vCPU / 4 Go est confortable.
+
+## 10. Runner GitHub Actions auto-hébergé (déploiement)
+
+Le déploiement sur la VM est déclenché par un **runner auto-hébergé** installé sur
+cette même VM, et non par une connexion SSH depuis GitHub.
+
+### 10.1 Le risque, et pourquoi il dicte tout le reste
+
+**Notre dépôt est public**, et il doit le rester : l'AGPL de Rallly nous y oblige
+puisque nous redistribuons une version modifiée.
+
+Or un runner auto-hébergé sur un dépôt public permet, en principe, à **n'importe
+qui** d'exécuter du code sur la machine : il suffit de forker, de modifier un
+workflow dans une pull request, et de l'ouvrir. GitHub le déconseille
+explicitement. Comme cette VM héberge aussi la stack de démonstration, une
+compromission du runner emporterait Authentik, les deux bases et le reverse proxy.
+
+Deux garde-fous, et ils ne sont pas optionnels :
+
+**1. Le job est limité aux push sur `main`.**
+```yaml
+if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+```
+Il ne s'exécute **jamais** sur un événement `pull_request`, donc jamais sur du code
+venu d'un fork. Seul du code déjà relu et mergé est déployé. **Élargir ce `if:` ou
+ajouter `pull_request` rouvrirait le trou en grand.**
+
+**2. Le compte runner n'a aucun privilège.**
+
+### 10.2 Écart assumé avec le montage de référence
+
+Le montage pris pour modèle place le compte runner dans le groupe `docker` **et**
+dans `sudo` avec `NOPASSWD:ALL`. Nous n'avons copié **ni l'un ni l'autre**.
+
+La raison tient en une phrase : **appartenir au groupe `docker` équivaut à être
+root** (§3.1 de [`securite.md`](securite.md)). Un `docker run -v /:/host` depuis un
+workflow donne la machine entière, et aucune restriction `sudoers` n'y change quoi
+que ce soit. Mettre le compte dans `docker` *puis* restreindre `sudo` revient à
+verrouiller la porte en laissant la fenêtre ouverte.
+
+Notre compte `runner` (uid 1000) n'est donc dans **aucun** groupe privilégié. Il ne
+peut lancer qu'un seul programme en root, nommé explicitement :
+
+```
+# /etc/sudoers.d/runner-deploy   (0440)
+runner ALL=(root) NOPASSWD: /opt/rallly/deploy-vm.sh
+```
+
+Vérifié après installation :
+
+| Tentative depuis le compte `runner` | Résultat |
+|---|---|
+| `sudo -n /bin/id` | `sudo: a password is required` |
+| `docker ps` | `permission denied` sur le socket |
+| `cat /root/rallly-stack/.env` | `Permission denied` |
+| `sudo -n /opt/rallly/deploy-vm.sh` | **autorisé**, et rien d'autre |
+
+### 10.3 La surface de déploiement
+
+Le workflow ne lance jamais `docker` directement. Il appelle ce seul script, qui
+appartient à root :
+
+```sh
+#!/bin/sh
+set -eu
+STACK=/root/rallly-stack
+cd "$STACK"
+if [ "${1:-}" = "compose" ]; then shift; exec docker compose "$@"; fi
+exec "$STACK/scripts/deploy.sh" "$@"
+```
+
+Le mode `compose` sert aux étapes d'observation du workflow (`ps`, `logs`). Le mode
+par défaut délègue à `scripts/deploy.sh`, qui fait le `git pull`, tire l'image
+**épinglée au commit** (§5.5), recrée les services dont la configuration montée a
+changé (§5.4) et lance le smoke test.
+
+### 10.4 Installation
+
+```bash
+useradd -m -s /bin/bash runner          # aucun groupe privilegie
+su - runner -c 'mkdir -p ~/actions-runner && cd ~/actions-runner &&
+  curl -sSLo r.tar.gz https://github.com/actions/runner/releases/download/v2.338.0/actions-runner-linux-x64-2.338.0.tar.gz &&
+  tar xzf r.tar.gz && rm r.tar.gz'
+/home/runner/actions-runner/bin/installdependencies.sh
+# puis, avec un token genere par un ADMIN du depot :
+su - runner -c '~/actions-runner/config.sh --url <URL_DEPOT> --token <TOKEN> \
+  --name rallly-vm --labels self-hosted,linux,rallly-vm --unattended'
+cd /home/runner/actions-runner && ./svc.sh install runner && ./svc.sh start
+```
+
+⚠️ **Le token exige la permission `admin` sur le dépôt.** Un collaborateur en
+`write` reçoit un **403** sur `POST /repos/{owner}/{repo}/actions/runners/registration-token`.
+Seul le propriétaire du dépôt peut le générer, et il expire au bout d'une heure.
+
+### 10.5 Pourquoi la CI reste sur `ubuntu-latest`
+
+L'intention initiale était d'exécuter aussi `type-check`, le lint et les tests sur
+le runner. Deux obstacles l'interdisent sur **cette** VM :
+
+| Besoin | Disponible ici |
+|---|---|
+| `next build` : **> 5 Go de RAM** (mesuré, cf. [`ci-cd.md`](ci-cd.md)) | **3,9 Go** |
+| Cache pnpm + turbo d'un monorepo : plusieurs Go | **7,4 Go** libres sur 18 |
+
+À reconsidérer avec une VM dédiée, qui aurait aussi le mérite de ne pas héberger la
+stack de démonstration.

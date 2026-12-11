@@ -15,7 +15,7 @@ wait_for() {  # url, libellé
 }
 
 # Tant que compose.authentik.yml (P2) est vide, on ne peut pas tester le SSO
-if docker compose config --services | grep -qx authentik-server; then
+if grep -qx authentik-server <<<"$(docker compose config --services)"; then
   wait_for "https://auth.$D/-/health/ready/" "Authentik prêt"
   wait_for "https://auth.$D/application/o/rallly/.well-known/openid-configuration" "Découverte OIDC Rallly (blueprint appliqué)"
   AUTH=1
