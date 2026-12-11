@@ -5,12 +5,36 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 [ -f .env ] || { echo "❌ .env absent : lancer d'abord ./stack.sh env"; exit 1; }
 
+# [projet] Commit que CETTE execution est censee deployer. La CI le passe avec
+# --sha ; en manuel on ne le passe pas et on deploie la pointe de main.
+#
+# Pourquoi c'est necessaire : deux merges rapproches lancent deux executions.
+# La premiere fait son `git pull`, arrive donc sur le commit de la SECONDE, et
+# cherche une image que sa propre execution n'a pas construite. Constate le
+# 11/12/2026 : main est reste rouge pour cette seule raison.
+SHA_ATTENDU=""
+if [ "${1:-}" = "--sha" ] && [ -n "${2:-}" ]; then
+  SHA_ATTENDU="$2"; shift 2
+fi
+
 # Dernier commit DÉPLOYÉ avec succès (fichier local dans .git, jamais commité).
 # On ne compare pas au HEAD d'avant le pull : si un premier lancement s'arrête après
 # le pull (image pas encore publiée), le second ne verrait plus aucun changement.
 ETAT="$(git rev-parse --git-path deploy-commit)"
 DEPLOYE="$(cat "$ETAT" 2>/dev/null || true)"
 echo "→ git pull";            git pull --ff-only
+
+# Si la pointe a depasse le commit demande, une execution plus recente est en
+# route et deploiera cet etat : on sort proprement plutot que d'echouer sur une
+# image qui n'existe pas encore.
+if [ -n "$SHA_ATTENDU" ]; then
+  POINTE="$(git rev-parse HEAD)"
+  if [ "$SHA_ATTENDU" != "$POINTE" ]; then
+    echo "→ commit ${SHA_ATTENDU:0:7} deja remplace par ${POINTE:0:7}"
+    echo "   Une execution plus recente deploiera cet etat. Rien a faire ici."
+    exit 0
+  fi
+fi
 
 # [projet] Déployer CE commit, pas le dernier build vert.
 # Le tag `:main` signifie « dernier build vert de main », pas « build de ce
