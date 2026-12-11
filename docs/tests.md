@@ -127,7 +127,7 @@ garde l'ancien fichier et ni `up -d` ni `caddy reload` ne le voient. C'est ainsi
 | G2 | Points d'hésitation relevés | chacun est un trou de doc à combler | P1 | |
 | G3 | Liens du README | tous pointent vers un fichier existant | P1 | |
 | G4 | Schéma d'architecture lisible | présent dans le README et à jour | P1 | |
-| G5 | Comptes de démo | la table du README correspond à Authentik | P2 | |
+| G5 | Comptes de démo | la table du README correspond à Authentik | P2 | ✅ 10/12 : README §3 conforme à Authentik (alice `rallly-users`, admin `rallly-admins`, bob `sans-acces`, carol `externes` par invitation) ; accès vérifiés en C |
 
 ⚠️ **G1 ne se teste pas entre nous** : nous connaissons déjà les réponses. Ce qui
 est évalué, c'est la documentation, pas la stack. **G2 compte autant que G1** — une
@@ -169,6 +169,7 @@ l'assistant ne peut pas répondre, et la commande efface toutes les données. El
 | C — SSO et policies | P3 (rejoué, stack locale) | 10/12/2026 | aucun ; NB C8 : un restart seul ne rejoue pas un blueprint inchangé |
 | D — CI/CD et déploiement | P3 (D1-D4, D8) | 16/11/2026 | aucun ; D5-D7 restent à P1 (VM) |
 | E — fonctionnalités | P3 (E1-E11, stack locale) | 10/12/2026 | E10 : champ vide bloquant + messages (corrigé PR #24, revérifié) ; E1-E9 : aucun |
+| C, E1-E4 (contre-vérif.) | P2 | 10/12/2026 | mêmes résultats que P3 ; E2 : un vote envoyé après l'échéance depuis une page ouverte avant affichait « vérifiez votre connexion » → corrigé PR #23, revérifié (« La date limite de ce sondage est dépassée… ») |
 | F — résilience | P1 | 16/11 | aucun |
-| G — accès extérieur | | | |
+| G — accès extérieur | P2 (G5) | 10/12/2026 | aucun ; G1-G4 restent à P1 |
 | H — soutenance | | | |
